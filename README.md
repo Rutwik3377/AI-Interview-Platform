@@ -3,7 +3,7 @@
   <img src="https://img.shields.io/badge/TypeScript-5.4-blue?style=for-the-badge&logo=typescript" />
   <img src="https://img.shields.io/badge/Tailwind-3.4-38bdf8?style=for-the-badge&logo=tailwindcss" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-336791?style=for-the-badge&logo=postgresql" />
-  <img src="https://img.shields.io/badge/Deepgram-STT%2FTTS-13EF93?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/Deepgram-STT%2FTTS-E042FF?style=for-the-badge" />
 </p>
 
 <h1 align="center">
