@@ -265,14 +265,14 @@ const getChatConfig = (): AIConfig => ({
   baseUrl: process.env.AI_BASE_URL || "",
   apiKey: process.env.AI_API_KEY || "",
   model: process.env.AI_MODEL || "kimi-latest",
-  timeoutMs: 12000,
+  timeoutMs: /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(process.env.AI_BASE_URL || "") ? 120000 : 12000,
 });
 
 const getSummaryConfig = (): AIConfig => ({
   baseUrl: process.env.SUMMARY_AI_BASE_URL || process.env.AI_BASE_URL || "",
   apiKey: process.env.SUMMARY_AI_API_KEY || process.env.AI_API_KEY || "",
   model: process.env.SUMMARY_AI_MODEL || process.env.AI_MODEL || "kimi-latest",
-  timeoutMs: 60000,
+  timeoutMs: /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(process.env.SUMMARY_AI_BASE_URL || process.env.AI_BASE_URL || "") ? 240000 : 60000,
 });
 
 async function callAI(
@@ -324,6 +324,13 @@ async function callSummaryAI(
   temperature = 0.3
 ): Promise<string> {
   return callAI(getSummaryConfig(), messages, maxTokens, temperature);
+}
+
+/** Student practice uses the same configured model without the hiring prompt. */
+export async function callStudentPracticeAI(messages: { role: string; content: string }[], report = false): Promise<string> {
+  if (report) return callSummaryAI(messages, 1800, 0.3);
+  const config = getChatConfig();
+  return callAI({ ...config, model: process.env.STUDENT_AI_MODEL || config.model }, messages, 120, 0.4);
 }
 
 // Back-compat alias — existing callers will be updated to use callChatAI / callSummaryAI.

@@ -13,8 +13,11 @@ interface UseSTTOptions {
   isEnding: React.MutableRefObject<boolean>;
   mediaStream: React.MutableRefObject<MediaStream | null>;
   silenceDelayMs?: number;
+  includeInterimOnSilence?: boolean;
+  showBufferedText?: boolean;
   onInterim: (text: string) => void;
   onComplete: (text: string) => void;
+  onError?: (reason: string) => void;
   onInterrupt?: () => void; // called when candidate speaks during AI speech — stops TTS
 }
 
@@ -24,12 +27,16 @@ interface UseSTTReturn {
   provider: STTProviderName | null;
   start: () => void;
   stop: () => void;
+  submitCurrent: () => boolean;
+  getBuffered: () => string;
 }
 
 export function useSTT(options: UseSTTOptions): UseSTTReturn {
   const { providers, interviewId, token, isAISpeaking, isStarted, isEnding, mediaStream, silenceDelayMs = 4000, onInterim, onComplete, onInterrupt } = options;
   const onInterruptRef = useRef(onInterrupt);
   onInterruptRef.current = onInterrupt;
+  const onErrorRef = useRef(options.onError);
+  onErrorRef.current = options.onError;
 
   const [connected, setConnected] = useState(false);
   const [everConnected, setEverConnected] = useState(false);
@@ -40,8 +47,15 @@ export function useSTT(options: UseSTTOptions): UseSTTReturn {
   const browserRecRef = useRef<any>(null);
   const keepAliveRef = useRef<NodeJS.Timeout | null>(null);
   const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const silenceDelayRef = useRef(silenceDelayMs);
+  silenceDelayRef.current = silenceDelayMs;
+  const includeInterimRef = useRef(options.includeInterimOnSilence);
+  includeInterimRef.current = options.includeInterimOnSilence;
+  const showBufferedRef = useRef(options.showBufferedText);
+  showBufferedRef.current = options.showBufferedText;
   const stoppedRef = useRef(false);
   const finalBufferRef = useRef("");
+  const interimBufferRef = useRef("");
   const reconnectCountRef = useRef(0);
   const reconnectingRef = useRef(false); // #6: prevent health monitor racing with reconnect
 
@@ -56,26 +70,50 @@ export function useSTT(options: UseSTTOptions): UseSTTReturn {
   const clearBuffer = useCallback(() => {
     // #1, #20: clear buffer on stop/restart to prevent stale speech leaking
     finalBufferRef.current = "";
+    interimBufferRef.current = "";
     if (silenceTimerRef.current) { clearTimeout(silenceTimerRef.current); silenceTimerRef.current = null; }
   }, []);
+
+  const scheduleSilence = useCallback(() => {
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    silenceTimerRef.current = setTimeout(() => {
+      if (stoppedRef.current || isEnding.current) return;
+      const full = [finalBufferRef.current.trim(), includeInterimRef.current ? interimBufferRef.current.trim() : ""].filter(Boolean).join(" ");
+      if (!full) return;
+      clearBuffer();
+      onInterimRef.current("");
+      onCompleteRef.current(full);
+    }, silenceDelayRef.current);
+  }, [isEnding, clearBuffer]);
+
+  useEffect(() => {
+    if (silenceTimerRef.current && (finalBufferRef.current.trim() || (includeInterimRef.current && interimBufferRef.current.trim()))) scheduleSilence();
+  }, [silenceDelayMs, scheduleSilence]);
 
   const handleFinalText = useCallback((text: string, speechFinal = false) => {
     if (!text.trim() || stoppedRef.current) return;
     finalBufferRef.current += (finalBufferRef.current ? " " : "") + text;
-
-    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-    silenceTimerRef.current = setTimeout(() => {
-      if (stoppedRef.current || isEnding.current) return;
-      const full = finalBufferRef.current.trim();
-      if (!full) return;
-      finalBufferRef.current = "";
-      onCompleteRef.current(full);
-    }, silenceDelayMs);
-  }, [isEnding, silenceDelayMs]);
+    if (showBufferedRef.current) onInterimRef.current(finalBufferRef.current);
+    scheduleSilence();
+  }, [scheduleSilence]);
 
   const handleInterimText = useCallback((text: string) => {
-    onInterimRef.current(text);
-  }, []);
+    interimBufferRef.current = text;
+    onInterimRef.current(showBufferedRef.current ? [finalBufferRef.current, text].filter(Boolean).join(" ") : text);
+    if (text.trim() && (finalBufferRef.current.trim() || includeInterimRef.current)) scheduleSilence();
+  }, [scheduleSilence]);
+
+  const getBuffered = useCallback(() => [finalBufferRef.current.trim(), interimBufferRef.current.trim()].filter(Boolean).join(" "), []);
+
+  const submitCurrent = useCallback(() => {
+    if (stoppedRef.current || isEnding.current) return false;
+    const full = getBuffered();
+    if (!full) return false;
+    clearBuffer();
+    onInterimRef.current("");
+    onCompleteRef.current(full);
+    return true;
+  }, [clearBuffer, isEnding, getBuffered]);
 
   // ─── Deepgram: single connection for entire session ──────────────────
 
@@ -262,15 +300,22 @@ export function useSTT(options: UseSTTOptions): UseSTTReturn {
 
       recognition.onresult = (event: any) => {
         if (isAISpeaking.current) return;
-        const result = event.results[event.results.length - 1];
-        const text = result[0].transcript;
-        if (!result.isFinal) { handleInterimText(text); return; }
-        handleInterimText("");
-        handleFinalText(text);
+        let interim = "";
+        const start = typeof event.resultIndex === "number" ? event.resultIndex : event.results.length - 1;
+        for (let i = start; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result?.[0]?.transcript || "";
+          if (result.isFinal) { handleInterimText(""); handleFinalText(text); }
+          else interim += (interim ? " " : "") + text;
+        }
+        handleInterimText(interim);
       };
 
       recognition.onerror = (event: any) => {
         if (event.error === "aborted") return;
+        if (["not-allowed", "service-not-allowed", "service-not-available", "audio-capture", "network"].includes(event.error)) {
+          onErrorRef.current?.(event.error);
+        }
         if (event.error === "not-allowed" || event.error === "service-not-available") {
           console.error("[STT:browser] Fatal:", event.error);
         }
@@ -306,6 +351,7 @@ export function useSTT(options: UseSTTOptions): UseSTTReturn {
       recognition._echoGuard = echoGuard;
       return true;
     } catch {
+      onErrorRef.current?.("start-failed");
       return false;
     }
   }, [isAISpeaking, isEnding, handleFinalText, handleInterimText]);
@@ -386,5 +432,5 @@ export function useSTT(options: UseSTTOptions): UseSTTReturn {
     return () => { stoppedRef.current = true; stop(); };
   }, [stop]);
 
-  return { connected, everConnected, provider: activeProvider, start, stop };
+  return { connected, everConnected, provider: activeProvider, start, stop, submitCurrent, getBuffered };
 }

@@ -11,6 +11,16 @@ body {
   line-height: 1.6;
 }
 
+@media print {
+  body:has(.student-practice-report) { min-height: 0 !important; background: #fff !important; color: #111827 !important; }
+  .student-practice-page { min-height: 0 !important; padding: 0 !important; background: #fff !important; }
+  .student-practice-page .student-print-hidden { display: none !important; }
+  .student-practice-layout { display: block !important; margin-top: 0 !important; }
+  .student-report-container { padding: 0 !important; border: 0 !important; box-shadow: none !important; }
+  .student-practice-report { padding: 0 !important; border: 0 !important; background: #fff !important; color: #111827 !important; overflow-wrap: anywhere; }
+  .student-report-section { break-inside: avoid-page; page-break-inside: avoid; }
+}
+
 @layer utilities {
   .card {
     @apply bg-white rounded-xl border border-gray-200 shadow-sm transition-all duration-200 hover:shadow-[0_2px_8px_rgba(0,0,0,0.04)];

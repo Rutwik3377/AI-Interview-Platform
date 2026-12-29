@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { signIn } from "next-auth/react";
+import { getSession, signIn } from "next-auth/react";
 import Link from "next/link";
 
 export default function LoginPage() {
@@ -25,7 +25,8 @@ export default function LoginPage() {
       setError(result.error.includes("INACTIVE") ? "Your account is pending admin approval. Please contact your organization admin to activate your account." : "Invalid email or password");
       setLoading(false);
     } else {
-      window.location.href = "/";
+      const session = await getSession();
+      window.location.href = (session?.user as any)?.role === "student" ? "/student" : "/";
     }
   };
 

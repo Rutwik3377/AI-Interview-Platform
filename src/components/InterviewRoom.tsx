@@ -622,18 +622,18 @@ export function InterviewRoom({ interviewId }: { interviewId: string }) {
       const abortController = new AbortController();
       activeAbortRef.current = abortController;
 
-      // Safety timeout — if AI call hangs for >30s, force-reset
+      // Allow time for two local model loading attempts plus audio playback.
       const safetyTimeout = setTimeout(() => {
         if (isProcessingRef.current && generationRef.current === thisGeneration) {
-          console.error("[AI] Safety timeout — force resetting after 30s");
-          serverLog("error", "AI safety timeout — force reset after 90s", interviewId);
+          console.error("[AI] Safety timeout — force resetting after 210s");
+          serverLog("error", "AI safety timeout — force reset after 210s", interviewId);
           abortController.abort();
           isProcessingRef.current = false;
           setIsAIThinking(false);
           setIsAISpeaking(false);
           isAISpeakingRef.current = false;
         }
-      }, 90000); // 90s — server retries AI call (35s × 2) + TTS + playback
+      }, 210000);
 
       try {
         // Streaming AI + TTS pipeline

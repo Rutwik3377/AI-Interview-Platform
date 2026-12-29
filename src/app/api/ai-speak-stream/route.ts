@@ -107,11 +107,12 @@ export async function POST(req: Request) {
           closed = true;
           try { controller.close(); } catch {}
         };
-        // AI fetch with retry — try twice with 35s timeout each
+        // Local models may need extra time to load on the first request.
         const startTime = Date.now();
         const makeAICall = async (attempt: number) => {
           const abort = new AbortController();
-          const timeout = setTimeout(() => abort.abort(), 35000);
+          const localAI = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(process.env.AI_BASE_URL || "");
+          const timeout = setTimeout(() => abort.abort(), localAI ? 90000 : 35000);
           console.log(`[Stream] AI call attempt ${attempt} for ${interviewId} (model=${process.env.AI_MODEL}, messages=${aiMessages.length})`);
           try {
             const res = await fetch(`${process.env.AI_BASE_URL}/v1/chat/completions`, {

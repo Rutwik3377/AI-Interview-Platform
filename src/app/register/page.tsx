@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { signIn } from "next-auth/react";
 import Link from "next/link";
 
 interface Organization {
@@ -13,6 +12,7 @@ export default function RegisterPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [accountType, setAccountType] = useState<"student" | "hiring">("student");
   const [orgId, setOrgId] = useState("");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [orgsLoading, setOrgsLoading] = useState(true);
@@ -22,12 +22,20 @@ export default function RegisterPage() {
 
   useEffect(() => {
     fetch("/api/organizations")
-      .then((res) => res.json())
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data)) {
+          throw new Error(data.error || "Unable to load organizations");
+        }
+        return data as Organization[];
+      })
       .then((data) => {
         setOrganizations(data);
-        setOrgsLoading(false);
       })
       .catch(() => {
+        setError("Unable to load organizations. Please refresh the page and try again.");
+      })
+      .finally(() => {
         setOrgsLoading(false);
       });
   }, []);
@@ -41,7 +49,7 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, name, orgId }),
+        body: JSON.stringify({ email, password, name, orgId, accountType }),
       });
 
       const data = await res.json();
@@ -52,7 +60,7 @@ export default function RegisterPage() {
       }
 
       setError("");
-      setSuccess("Account created successfully! Please wait for your organization admin to activate your account before logging in.");
+      setSuccess(accountType === "student" ? "Account created successfully! You can now sign in to practise." : "Account created successfully! Please wait for your organization admin to activate your account before logging in.");
       setLoading(false);
       return;
     } catch {
@@ -150,6 +158,18 @@ export default function RegisterPage() {
                 </div>
               )}
 
+              <fieldset>
+                <legend className="label">I am registering as</legend>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["student", "hiring"] as const).map((type) => (
+                    <label key={type} className={`cursor-pointer rounded-lg border p-3 text-sm ${accountType === type ? "border-indigo-600 bg-indigo-50" : "border-gray-300"}`}>
+                      <input type="radio" name="accountType" value={type} checked={accountType === type} onChange={() => setAccountType(type)} className="mr-2" />
+                      {type === "student" ? "Student" : "Hiring team"}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
               <div>
                 <label className="label">Name</label>
                 <input
@@ -188,7 +208,7 @@ export default function RegisterPage() {
                 <p className="text-xs text-gray-400 mt-1">At least 8 characters</p>
               </div>
 
-              <div>
+              {accountType === "hiring" && <div>
                 <label className="label">Organization</label>
                 <select
                   required
@@ -207,7 +227,7 @@ export default function RegisterPage() {
                   ))}
                 </select>
                 <p className="text-xs text-amber-600 mt-1.5">Your account will need admin approval before you can access the platform</p>
-              </div>
+              </div>}
 
               <button
                 type="submit"
